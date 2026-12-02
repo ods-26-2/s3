@@ -26,10 +26,12 @@ COPY src/ src/
 #   docker run --rm --entrypoint python ods-s3 tools/criar_topicos.py <broker>
 COPY tools/verificar_broker.py tools/criar_topicos.py tools/outro_s3.py tools/
 
-# Configuração de exemplo do A5 (a mesma de contratos/). Para usar outra,
-# monte arquivos por cima de /config/routing.json e /config/permissoes.json.
-COPY ["contratos/Barramentos/ROUTING.json", "/config/routing.json"]
-COPY ["contratos/Aplicações/Permissões de ação (exemplo).json", "/config/permissoes.json"]
+# Configuração do A5 em produção (02/12/2026): ROUTING routing-a5-1, o mesmo
+# do registro do A5, e as permissões com user:operador, user:supervisor e
+# user:administrador. Para usar outra, monte arquivos por cima de
+# /config/routing.json e /config/permissoes.json.
+COPY ["config/a5/routing-a5-1.json", "/config/routing.json"]
+COPY ["config/a5/permissoes-a5.json", "/config/permissoes.json"]
 
 RUN useradd --create-home --uid 1000 s3 && mkdir /dados && chown s3 /dados
 USER s3

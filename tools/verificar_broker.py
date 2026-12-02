@@ -9,7 +9,8 @@ Faz o papel do A5 (aplicação do VER-3), com 4 comandos e 1 consulta:
     1. lista os tópicos do S3 no broker (só leitura);
     2. cria um alerta por comando, com título "[TESTE S3]" (ods.s3.alert.command);
     3. espera o ods.s3.alert publicado pelo S3;
-    4. ACKNOWLEDGE e CLOSE como user:maria, para o alerta de teste não
+    4. ACKNOWLEDGE e CLOSE (como um usuário que pode as duas ações no
+       arquivo de permissões do S3), para o alerta de teste não
        ficar aberto nas aplicações (ods.s3.alert_action.command);
     5. consulta o histórico (ods.s3.alerts.query).
 
@@ -46,7 +47,49 @@ from s3.kafka_adapter import TOPICOS_COMANDOS, TOPICOS_EVENTOS  # noqa: E402
 RESPOSTAS = ("ods.s3.alert.reply", "ods.s3.alert_action.reply", "ods.s3.alerts.reply")
 TOPICOS_S3 = TOPICOS_EVENTOS + TOPICOS_COMANDOS + ("ods.s3.alert",) + RESPOSTAS
 SILENCIO = {"log_level": 2}
-ACTOR = "user:maria"  # supervisora no arquivo de permissões de exemplo do A5
+ACTOR_PADRAO = "user:maria"  # supervisora nas permissões de exemplo (contratos/)
+ARQUIVO_PERMISSOES = "/config/permissoes.json"  # o da imagem do S3
+
+
+def ler_permissoes(caminho: str) -> dict | None:
+    """O arquivo de permissões do S3, se existir (dentro do contêiner)."""
+
+    try:
+        with open(caminho, encoding="utf-8") as arquivo:
+            return json.load(arquivo)
+    except (OSError, ValueError):
+        return None
+
+
+def escolher_actor(permissoes: dict | None) -> str:
+    """
+    Um user:<id> que pode ACKNOWLEDGE e CLOSE no arquivo de permissões,
+    para a verificação não ser recusada (UNAUTHORIZED_ACTOR). Com as do
+    A5, user:supervisor. Sem arquivo, ou sem ninguém que possa as duas,
+    o user:maria das permissões de exemplo.
+    """
+
+    if not isinstance(permissoes, dict):
+        return ACTOR_PADRAO
+
+    membros = permissoes.get("members") or {}
+    acoes = permissoes.get("actions") or {}
+
+    def usuarios(acao: str) -> list[str]:
+        lista = []
+        for item in acoes.get(acao) or []:
+            if isinstance(item, str) and item.startswith("user:"):
+                lista.append(item)
+            elif isinstance(item, str):
+                lista.extend(membros.get(item) or [])
+        return lista
+
+    encerram = set(usuarios("CLOSE"))
+    for usuario in usuarios("ACKNOWLEDGE"):
+        if usuario in encerram:
+            return usuario
+
+    return ACTOR_PADRAO
 
 
 class Falhou(Exception):
@@ -136,17 +179,17 @@ class Verificador:
         self.leitor.close()
 
 
-def acao(v: Verificador, alerta_id: str, action: str, esperado: str) -> None:
+def acao(v: Verificador, alerta_id: str, action: str, esperado: str, actor: str) -> None:
     pedido = v.publicar(comando("ods.s3.alert_action.command", {
-        "alert_id": alerta_id, "action": action, "actor": ACTOR, "reason": "verificação do broker",
+        "alert_id": alerta_id, "action": action, "actor": actor, "reason": "verificação do broker",
     }))
     payload = v.resposta("ods.s3.alert_action.reply", pedido)
     if payload.get("state") != esperado:
         raise Falhou(f"{action}: esperava {esperado}, veio {payload.get('state') or payload.get('error')}")
-    ok(f"{action} de {ACTOR}: S3 respondeu {esperado}")
+    ok(f"{action} de {actor}: S3 respondeu {esperado}")
 
 
-def verificar(v: Verificador, aberto: bool = False) -> None:
+def verificar(v: Verificador, aberto: bool = False, actor: str = ACTOR_PADRAO) -> None:
     print("\n[1] Tópicos do S3 no broker")
     try:
         topicos = AdminClient({"bootstrap.servers": v.endereco, **SILENCIO}).list_topics(timeout=15).topics
@@ -194,8 +237,8 @@ def verificar(v: Verificador, aberto: bool = False) -> None:
         return
 
     print("\n[3] Comandos sobre o alerta")
-    acao(v, alerta_id, "ACKNOWLEDGE", "ACKNOWLEDGED")
-    acao(v, alerta_id, "CLOSE", "CLOSED")
+    acao(v, alerta_id, "ACKNOWLEDGE", "ACKNOWLEDGED", actor)
+    acao(v, alerta_id, "CLOSE", "CLOSED", actor)
     v.esperar(
         "ods.s3.alert",
         lambda a: a["payload"].get("alert_id") == alerta_id and a["payload"]["state"] == "CLOSED",
@@ -217,6 +260,8 @@ def main() -> int:
     parser.add_argument("--broker-oficial", action="store_true",
                         help="confirma que é para usar um broker fora de localhost")
     parser.add_argument("--prazo", type=float, default=60, help="segundos até desistir (padrão 60)")
+    parser.add_argument("--actor", help="quem reconhece e encerra (padrão: um user:<id> do "
+                        "arquivo de permissões do S3 que possa as duas ações; sem ele, user:maria)")
     parser.add_argument("--aberto", action="store_true",
                         help="cria um alerta HIGH e o deixa aberto, para a aplicação testar as ações")
     argumentos = parser.parse_args()
@@ -232,9 +277,12 @@ def main() -> int:
         )
 
     print(f"Verificação do S3 no broker {endereco} (até {argumentos.prazo:.0f} s)")
+    actor = argumentos.actor or escolher_actor(ler_permissoes(ARQUIVO_PERMISSOES))
+    if not argumentos.aberto:
+        print(f"Reconhece e encerra como {actor}")
     v = Verificador(endereco, argumentos.prazo)
     try:
-        verificar(v, argumentos.aberto)
+        verificar(v, argumentos.aberto, actor)
     except Falhou as erro:
         print(f"\nFALHOU: {erro}")
         return 1

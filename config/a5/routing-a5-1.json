@@ -1,0 +1,21 @@
+{
+  "routes": [
+    {
+      "capture": true,
+      "channels": [
+        "SOUND",
+        "SCREEN",
+        "PUSH"
+      ],
+      "event_type": "PPE_NON_COMPLIANT",
+      "message": "Pessoa sem {equipment_item} em {zone_id} há {duration_s} s",
+      "min_status": "CONFIRMED",
+      "recipients": [
+        "role:supervisor",
+        "role:operador"
+      ],
+      "severity": "HIGH",
+      "title": "EPI ausente: {equipment_item}"
+    }
+  ]
+}

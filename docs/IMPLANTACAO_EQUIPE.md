@@ -103,10 +103,14 @@ fica na fila de saída e sai na partida seguinte.
 
 ## Configuração de regras e permissões
 
-A imagem vem com a configuração de exemplo do A5:
+A imagem vem com a configuração do A5 em produção (`config/a5/`, desde 02/12/2026):
 
-- `/config/routing.json`: quais eventos viram alerta (ROUTING);
-- `/config/permissoes.json`: quem pode reconhecer, silenciar e encerrar.
+- `/config/routing.json`: quais eventos viram alerta (ROUTING `routing-a5-1`, o mesmo do registro
+  do A5): `PPE_NON_COMPLIANT` a partir de `CONFIRMED`, HIGH, para `role:supervisor` e
+  `role:operador`, por SOUND, SCREEN e PUSH, com captura do S4;
+- `/config/permissoes.json`: quem pode reconhecer, silenciar e encerrar. Reconhecer e silenciar:
+  `user:operador`, `user:supervisor` e `user:administrador`; encerrar: `user:supervisor` e
+  `user:administrador`.
 
 Para outra configuração, monte arquivos por cima desses dois caminhos (somente
 leitura). Os argumentos do processo estão no `CMD` do `Dockerfile`.

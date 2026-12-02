@@ -272,3 +272,62 @@ class TestConsultarAlertas(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestContextoDoAlerta(unittest.TestCase):
+    """
+    context de ods.s3.alert: extensão do VER-3, opcional, pedida pelo
+    A5 em 02/12/2026. Repassa os dados do evento do S2 que a tela usa.
+    """
+
+    def setUp(self):
+        self.service = AlertService(roteador=roteador())
+
+    def test_alerta_de_evento_traz_o_contexto(self):
+        alerta = self.service.processar_evento_roteado(evento())
+
+        self.assertEqual(
+            alerta.contexto,
+            {
+                "zone_id": "galpao-solda",
+                "equipment_item": "luva",
+                "entity_id": "e-7a21",
+                "duration_ms": 8000,
+            },
+        )
+
+    def test_so_os_campos_que_vieram(self):
+        alerta = self.service.processar_evento_roteado(
+            evento(entidade_id=None, duracao_ms=None)
+        )
+
+        self.assertEqual(
+            alerta.contexto,
+            {"zone_id": "galpao-solda", "equipment_item": "luva"},
+        )
+
+    def test_evento_sem_nenhum_campo_nao_tem_contexto(self):
+        alerta = self.service.processar_evento_roteado(
+            evento(
+                zona_id=None, equipamento=None,
+                entidade_id=None, duracao_ms=None,
+            )
+        )
+
+        self.assertIsNone(alerta.contexto)
+
+    def test_alerta_por_comando_nao_tem_contexto(self):
+        alerta = self.service.criar_alerta(
+            "Teste", "Mensagem", "LOW", ["role:supervisor"], ["SCREEN"]
+        )
+
+        self.assertIsNone(alerta.contexto)
+
+    def test_contexto_vazio_ou_nao_objeto_e_invalido(self):
+        alerta = self.service.processar_evento_roteado(evento())
+
+        for invalido in ({}, ["galpao-solda"], "galpao-solda"):
+            with self.subTest(contexto=invalido):
+                alerta.contexto = invalido
+                with self.assertRaises(ErroS3):
+                    alerta.validar()

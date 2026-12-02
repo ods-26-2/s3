@@ -36,6 +36,10 @@ def payload_alerta(alerta: Alerta) -> dict:
     if alerta.clip_id is not None:
         payload["clip_id"] = alerta.clip_id
 
+    # Extensão do VER-3 (opcional): dados do evento do S2 para a tela.
+    if alerta.contexto:
+        payload["context"] = dict(alerta.contexto)
+
     payload["state"] = alerta.estado
     payload["created_at"] = formatar_horario(alerta.criado_em)
 

@@ -43,7 +43,10 @@ ALERTA_OBRIGATORIOS = (
 ALERTA_OPCIONAIS = (
     "event_id", "clip_id", "acknowledged_by", "acknowledged_at",
     "muted_until", "closed_by", "closed_at",
+    # Extensão do VER-3, fora da especificação (pedido do A5, 02/12/2026).
+    "context",
 )
+CONTEXTO_CAMPOS = ("zone_id", "equipment_item", "entity_id", "duration_ms")
 
 
 class ViolacaoContrato(AssertionError):
@@ -253,6 +256,20 @@ def payload_alerta(payload: dict) -> None:
     for campo in ("acknowledged_at", "muted_until", "closed_at"):
         if campo in payload:
             _horario(payload[campo], campo)
+
+    if "context" in payload:
+        contexto = payload["context"]
+        _exigir(
+            isinstance(contexto, dict) and contexto,
+            "context deve ser objeto não vazio",
+        )
+        _exigir(
+            not set(contexto) - set(CONTEXTO_CAMPOS),
+            f"campos fora de context: {set(contexto) - set(CONTEXTO_CAMPOS)}",
+        )
+        _exigir(
+            "event_id" in payload, "context só em alerta de evento"
+        )
 
 
 def mensagem_alerta(mensagem: dict, origem: str = "evento") -> dict:

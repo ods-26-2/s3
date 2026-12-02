@@ -35,6 +35,27 @@ TRANSICOES = {
 }
 
 
+def contexto_do_evento(evento: EventoQualificado) -> dict | None:
+    """
+    context de ods.s3.alert (extensão do VER-3, pedida pelo A5):
+    os campos do evento do S2 que a aplicação usa na tela. Só os
+    que vieram; sem nenhum, o alerta sai sem context.
+    """
+
+    contexto = {
+        campo: valor
+        for campo, valor in (
+            ("zone_id", evento.zona_id),
+            ("equipment_item", evento.equipamento),
+            ("entity_id", evento.entidade_id),
+            ("duration_ms", evento.duracao_ms),
+        )
+        if valor is not None
+    }
+
+    return contexto or None
+
+
 class AlertService:
 
     """Serviço responsável pela criação e pelo ciclo de vida dos alertas."""
@@ -111,6 +132,7 @@ class AlertService:
                 self.roteador.versao if self.roteador else None
             ),
             captura=rota.captura,
+            contexto=contexto_do_evento(evento),
         )
 
         # Tudo na mesma transação: se salvar ou enfileirar falhar, o

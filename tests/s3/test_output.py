@@ -9,7 +9,10 @@ from s3.output import alerta_para_json, payload_alerta, serializar_alerta
 from s3.routing import RoteadorAlertas
 from s3.service import AlertService
 
-from fabricas import FUTURO, ler_json, texto_json
+import contrato
+from fabricas import FUTURO, evento, ler_json, roteador, texto_json
+
+EVENTO_UUID = "6d9f2b1c-3e4a-4b5c-8d6e-7f8a9b0c1d2e"
 
 
 class TestSaidaAlerta(unittest.TestCase):
@@ -109,3 +112,43 @@ class TestSaidaAlerta(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestContextoNaSaida(unittest.TestCase):
+    """context: extensão do VER-3 em ods.s3.alert (pedido do A5)."""
+
+    def test_alerta_de_evento_publica_context(self):
+        service = AlertService(roteador=roteador())
+        alerta = service.processar_evento_roteado(evento(evento_id=EVENTO_UUID))
+
+        payload = payload_alerta(alerta)
+
+        self.assertEqual(
+            payload["context"],
+            {
+                "zone_id": "galpao-solda",
+                "equipment_item": "luva",
+                "entity_id": "e-7a21",
+                "duration_ms": 8000,
+            },
+        )
+        contrato.payload_alerta(payload)
+
+    def test_sem_contexto_o_campo_nao_aparece(self):
+        service = AlertService()
+        alerta = service.criar_alerta(
+            "Teste", "Mensagem", "LOW", ["role:supervisor"], ["SCREEN"]
+        )
+
+        payload = payload_alerta(alerta)
+
+        self.assertNotIn("context", payload)
+        contrato.payload_alerta(payload)
+
+    def test_contrato_recusa_campo_estranho_no_context(self):
+        service = AlertService(roteador=roteador())
+        payload = payload_alerta(service.processar_evento_roteado(evento(evento_id=EVENTO_UUID)))
+        payload["context"]["caixa"] = [0.1, 0.2, 0.3, 0.4]
+
+        with self.assertRaises(contrato.ViolacaoContrato):
+            contrato.payload_alerta(payload)

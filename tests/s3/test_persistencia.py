@@ -155,6 +155,41 @@ class TestReinicio(BaseArquivo):
         alertas, _ = service.consultar_alertas()
         self.assertEqual(len(alertas), 1)
 
+    def test_contexto_sobrevive(self):
+        """context (extensão do VER-3) volta igual depois do reinício."""
+
+        _, _, ingestor = self.abrir()
+        alerta = ingestor.receber(json.dumps(mensagem_evento()))
+        self.assertIsNotNone(alerta.contexto)
+
+        service, _, _ = self.reiniciar()
+
+        recuperado = service.repository.buscar_por_id(alerta.alerta_id)
+        self.assertEqual(recuperado.contexto, alerta.contexto)
+
+    def test_alerta_gravado_antes_do_contexto_continua_legivel(self):
+        """Banco de antes de 02/12/2026: o JSON do alerta não tem contexto."""
+
+        service, _, ingestor = self.abrir()
+        alerta = ingestor.receber(json.dumps(mensagem_evento()))
+        conexao = service.repository._conexao
+        (dados,) = conexao.execute(
+            "SELECT dados FROM alertas WHERE alerta_id = ?", (alerta.alerta_id,)
+        ).fetchone()
+        antigo = json.loads(dados)
+        del antigo["contexto"]
+        conexao.execute(
+            "UPDATE alertas SET dados = ? WHERE alerta_id = ?",
+            (json.dumps(antigo), alerta.alerta_id),
+        )
+        conexao.commit()
+
+        service, _, _ = self.reiniciar()
+
+        recuperado = service.repository.buscar_por_id(alerta.alerta_id)
+        self.assertIsNone(recuperado.contexto)
+        self.assertEqual(recuperado.estado, "CREATED")
+
     def test_deduplicacao_sobrevive(self):
         """
         O mesmo ods.s2.event e o mesmo comando, entregues de novo

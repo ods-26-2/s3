@@ -109,6 +109,12 @@ class Alerta:
     # Interno: a rota pediu o clipe do S4 (capture: true).
     captura: bool = False
 
+    # context: dados do evento do S2 repassados às aplicações
+    # (zone_id, equipment_item, entity_id, duration_ms). Extensão
+    # do VER-3, opcional, pedida pelo A5 em 02/12/2026; não está
+    # na especificação. Só em alerta de evento.
+    contexto: Optional[dict] = None
+
     def validar(self) -> None:
 
         _texto(self.alerta_id, "alert_id")
@@ -124,6 +130,13 @@ class Alerta:
 
         if self.estado not in ESTADOS:
             raise ErroS3(INVALID_PAYLOAD, f"Estado inválido: {self.estado}")
+
+        if self.contexto is not None and (
+            not isinstance(self.contexto, dict) or not self.contexto
+        ):
+            raise ErroS3(
+                INVALID_PAYLOAD, "context deve ser um objeto não vazio."
+            )
 
         for horario in (
             self.criado_em,

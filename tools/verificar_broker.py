@@ -13,6 +13,10 @@ Faz o papel do A5 (aplicação do VER-3), com 4 comandos e 1 consulta:
        ficar aberto nas aplicações (ods.s3.alert_action.command);
     5. consulta o histórico (ods.s3.alerts.query).
 
+Com --aberto, só faz os passos 1 a 3, com um alerta HIGH que fica aberto
+("[TESTE S3] alerta aberto"), e mostra o alert_id: para a aplicação testar
+reconhecer, silenciar e encerrar pela tela. Quem encerra é a aplicação.
+
 Não publica em ods.s2.event: não se passa pelo S2 num broker compartilhado.
 O caminho S2 → S3 é verificado quando o S2 publicar de verdade.
 
@@ -142,7 +146,7 @@ def acao(v: Verificador, alerta_id: str, action: str, esperado: str) -> None:
     ok(f"{action} de {ACTOR}: S3 respondeu {esperado}")
 
 
-def verificar(v: Verificador) -> None:
+def verificar(v: Verificador, aberto: bool = False) -> None:
     print("\n[1] Tópicos do S3 no broker")
     try:
         topicos = AdminClient({"bootstrap.servers": v.endereco, **SILENCIO}).list_topics(timeout=15).topics
@@ -156,13 +160,23 @@ def verificar(v: Verificador) -> None:
     v.assinar()
 
     print("\n[2] Criar um alerta por comando (A5 → S3)")
-    criar = v.publicar(comando("ods.s3.alert.command", {
-        "title": "[TESTE S3] verificação do broker",
-        "message": "Alerta de teste do S3; é encerrado logo em seguida",
-        "severity": "LOW",
-        "recipients": ["role:supervisor"],
-        "channels": ["SCREEN"],
-    }))
+    if aberto:
+        pedido = {
+            "title": "[TESTE S3] alerta aberto",
+            "message": "Alerta de teste do S3 para a aplicação reconhecer, silenciar e encerrar",
+            "severity": "HIGH",
+            "recipients": ["role:supervisor"],
+            "channels": ["SCREEN"],
+        }
+    else:
+        pedido = {
+            "title": "[TESTE S3] verificação do broker",
+            "message": "Alerta de teste do S3; é encerrado logo em seguida",
+            "severity": "LOW",
+            "recipients": ["role:supervisor"],
+            "channels": ["SCREEN"],
+        }
+    criar = v.publicar(comando("ods.s3.alert.command", pedido))
     payload = v.resposta("ods.s3.alert.reply", criar)
     if payload.get("status") != "OK":
         raise Falhou(f"o S3 recusou a criação: {payload.get('error')}")
@@ -173,6 +187,11 @@ def verificar(v: Verificador) -> None:
         "ods.s3.alert", lambda a: a["payload"].get("alert_id") == alerta_id, "o alerta criado",
     )
     ok(f"S3 publicou o alerta em ods.s3.alert (state {alerta['payload']['state']}, sequence {alerta['sequence']})")
+
+    if aberto:
+        print(f"\nAlerta aberto (CREATED): {alerta_id}")
+        print("A aplicação pode reconhecer, silenciar e encerrar esse alerta pela tela.")
+        return
 
     print("\n[3] Comandos sobre o alerta")
     acao(v, alerta_id, "ACKNOWLEDGE", "ACKNOWLEDGED")
@@ -198,6 +217,8 @@ def main() -> int:
     parser.add_argument("--broker-oficial", action="store_true",
                         help="confirma que é para usar um broker fora de localhost")
     parser.add_argument("--prazo", type=float, default=60, help="segundos até desistir (padrão 60)")
+    parser.add_argument("--aberto", action="store_true",
+                        help="cria um alerta HIGH e o deixa aberto, para a aplicação testar as ações")
     argumentos = parser.parse_args()
 
     endereco = argumentos.broker or os.environ.get("S3_KAFKA_BOOTSTRAP")
@@ -213,7 +234,7 @@ def main() -> int:
     print(f"Verificação do S3 no broker {endereco} (até {argumentos.prazo:.0f} s)")
     v = Verificador(endereco, argumentos.prazo)
     try:
-        verificar(v)
+        verificar(v, argumentos.aberto)
     except Falhou as erro:
         print(f"\nFALHOU: {erro}")
         return 1

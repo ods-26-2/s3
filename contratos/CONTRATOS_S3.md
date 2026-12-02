@@ -123,6 +123,7 @@ Entrega [Provisória]:
 | `recipients` | Sim | [string] | `user:<id>`, `group:<id>` ou `role:<id>` |
 | `channels` | Sim | [SOUND, SCREEN, PUSH] | O S3 só publica; quem entrega é a aplicação [Do VER-3] |
 | `clip_id` | Não | UUID | Evidência no S4; pode chegar numa republicação |
+| `context` | Não | objeto | Dados do evento do S2 para a tela: `zone_id`, `equipment_item`, `entity_id`, `duration_ms`, só os que vieram no evento; só em alerta de evento. Pedido do A5 em 02/12/2026 [Do VER-3] |
 | `state` | Sim | CREATED, ACKNOWLEDGED, MUTED, CLOSED | |
 | `created_at` | Sim | datetime | |
 | `acknowledged_by`, `acknowledged_at` | Não | string, datetime | |

@@ -26,11 +26,11 @@ COPY src/ src/
 #   docker run --rm --entrypoint python ods-s3 tools/criar_topicos.py <broker>
 COPY tools/verificar_broker.py tools/criar_topicos.py tools/outro_s3.py tools/
 
-# Configuração do A5 em produção (02/12/2026): ROUTING routing-a5-1, o mesmo
-# do registro do A5, e as permissões com user:operador, user:supervisor e
-# user:administrador. Para usar outra, monte arquivos por cima de
+# Configuração do A5 em produção: ROUTING routing-a5-4 (03/12/2026, a do
+# registro do A5, igual à routing-a5-1 com min_status UNCERTAIN), e as
+# permissões com user:operador, user:supervisor e user:administrador. Para usar outra, monte arquivos por cima de
 # /config/routing.json e /config/permissoes.json.
-COPY ["config/a5/routing-a5-1.json", "/config/routing.json"]
+COPY ["config/a5/routing-a5-4.json", "/config/routing.json"]
 COPY ["config/a5/permissoes-a5.json", "/config/permissoes.json"]
 
 RUN useradd --create-home --uid 1000 s3 && mkdir /dados && chown s3 /dados
@@ -41,6 +41,6 @@ VOLUME ["/dados"]
 # para o broker pago da nuvem). --criar-topicos: cria os tópicos do S3 que
 # faltarem antes de assinar. Reinício (always/unless-stopped) só para quedas.
 ENTRYPOINT ["python", "-m", "s3"]
-CMD ["--routing", "/config/routing.json", "--versao-routing", "routing-a5-1", \
+CMD ["--routing", "/config/routing.json", "--versao-routing", "routing-a5-4", \
      "--permissoes", "/config/permissoes.json", \
      "--banco", "/dados/s3.sqlite3", "--criar-topicos", "--tempo-limite", "315360000"]

@@ -139,12 +139,14 @@ class TestValidarEnvelope(unittest.TestCase):
                     self.validar()
 
     def test_identificadores_uuid_v4(self):
-        """message_id e session_id são UUID v4 (seção 2, regra 3)."""
+        """message_id e session_id são UUID (seção 2, regra 3)."""
 
         for campo in ("message_id", "session_id"):
             for valor in (
                 "msg-001",
-                "6d9f2b1c-3e4a-1b5c-8d6e-7f8a9b0c1d2e",   # versão 1
+                "6d9f2b1c-3e4a-0b5c-8d6e-7f8a9b0c1d2e",   # versão 0
+                "6d9f2b1c-3e4a-9b5c-8d6e-7f8a9b0c1d2e",   # versão 9
+                "6d9f2b1c-3e4a-4b5c-7d6e-7f8a9b0c1d2e",   # variante errada
                 "6d9f2b1c3e4a4b5c8d6e7f8a9b0c1d2e",       # sem hífens
                 123,
             ):
@@ -156,6 +158,20 @@ class TestValidarEnvelope(unittest.TestCase):
                         self.validar()
 
                     self.assertEqual(contexto.exception.codigo, INVALID_MESSAGE)
+
+    def test_uuid_de_outras_versoes_aceito(self):
+        """Extensão do VER-3: o S2 manda UUID v5; o S3 aceita 1 a 8."""
+
+        for valor in (
+            "df2d4256-bf04-5b6e-94b1-8f7fdd109d5e",   # v5, do S2 real
+            "6d9f2b1c-3e4a-1b5c-8d6e-7f8a9b0c1d2e",   # v1
+            "018f3c2a-7b1e-7c4d-9a2b-3c4d5e6f7a8b",   # v7
+        ):
+            for campo in ("message_id", "session_id"):
+                with self.subTest(campo=campo, valor=valor):
+                    self.dados = mensagem_evento()
+                    self.dados[campo] = valor
+                    self.validar()
 
     def test_uuid_maiusculo_aceito(self):
         self.dados["message_id"] = self.dados["message_id"].upper()

@@ -16,9 +16,12 @@ VERSAO_SCHEMA = "1.0"
 # do MAJOR conhecido (seção 2, regra 8).
 VERSAO_SUPORTADA = re.compile(r"1\.\d+")
 
-# Identificadores são UUID v4 em texto (seção 2, regra 3).
+# Identificadores são UUID v4 em texto (seção 2, regra 3). Extensão do
+# VER-3 (03/12/2026): na entrada, o S3 aceita UUID de qualquer versão
+# (1 a 8, RFC 9562), porque o S2 gera message_id e event_id como UUID v5.
+# Os identificadores que o S3 cria continuam UUID v4 (uuid4).
 FORMATO_UUID = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
     re.IGNORECASE,
 )
 
@@ -105,12 +108,12 @@ def validar_uuid(
     codigo: str = INVALID_PAYLOAD,
 ) -> None:
     """
-    UUID v4 em texto, com hífens:
-    6d9f2b1c-3e4a-4b5c-8d6e-7f8a9b0c1d2e.
+    UUID em texto, com hífens: 6d9f2b1c-3e4a-4b5c-8d6e-7f8a9b0c1d2e.
+    O contrato pede v4; o S3 aceita as versões 1 a 8 (extensão do VER-3).
     """
 
     if not isinstance(valor, str) or not FORMATO_UUID.fullmatch(valor):
-        raise ErroS3(codigo, f"{campo} deve ser um UUID v4: {valor!r}")
+        raise ErroS3(codigo, f"{campo} deve ser um UUID: {valor!r}")
 
 
 def decodificar(mensagem: str | bytes) -> dict:

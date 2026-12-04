@@ -189,7 +189,12 @@ def acao(v: Verificador, alerta_id: str, action: str, esperado: str, actor: str)
     ok(f"{action} de {actor}: S3 respondeu {esperado}")
 
 
-def verificar(v: Verificador, aberto: bool = False, actor: str = ACTOR_PADRAO) -> None:
+def verificar(
+    v: Verificador,
+    aberto: bool = False,
+    actor: str = ACTOR_PADRAO,
+    canais: list[str] | None = None,
+) -> None:
     print("\n[1] Tópicos do S3 no broker")
     try:
         topicos = AdminClient({"bootstrap.servers": v.endereco, **SILENCIO}).list_topics(timeout=15).topics
@@ -209,7 +214,7 @@ def verificar(v: Verificador, aberto: bool = False, actor: str = ACTOR_PADRAO) -
             "message": "Alerta de teste do S3 para a aplicação reconhecer, silenciar e encerrar",
             "severity": "HIGH",
             "recipients": ["role:supervisor"],
-            "channels": ["SCREEN"],
+            "channels": canais or ["SCREEN"],
         }
     else:
         pedido = {
@@ -262,6 +267,8 @@ def main() -> int:
     parser.add_argument("--prazo", type=float, default=60, help="segundos até desistir (padrão 60)")
     parser.add_argument("--actor", help="quem reconhece e encerra (padrão: um user:<id> do "
                         "arquivo de permissões do S3 que possa as duas ações; sem ele, user:maria)")
+    parser.add_argument("--canais", help="com --aberto: canais do alerta, separados por vírgula "
+                        "(SOUND, SCREEN, PUSH; padrão: SCREEN)")
     parser.add_argument("--aberto", action="store_true",
                         help="cria um alerta HIGH e o deixa aberto, para a aplicação testar as ações")
     argumentos = parser.parse_args()
@@ -276,13 +283,21 @@ def main() -> int:
             "confirme que é o broker certo e rode com --broker-oficial."
         )
 
+    canais = None
+    if argumentos.canais:
+        canais = [c.strip().upper() for c in argumentos.canais.split(",") if c.strip()]
+        invalidos = [c for c in canais if c not in ("SOUND", "SCREEN", "PUSH")]
+        if invalidos or not canais:
+            parser.error(f"canais inválidos: {', '.join(invalidos) or '(vazio)'}; use SOUND, SCREEN e/ou PUSH")
+        if not argumentos.aberto:
+            parser.error("--canais só vale com --aberto")
     print(f"Verificação do S3 no broker {endereco} (até {argumentos.prazo:.0f} s)")
     actor = argumentos.actor or escolher_actor(ler_permissoes(ARQUIVO_PERMISSOES))
     if not argumentos.aberto:
         print(f"Reconhece e encerra como {actor}")
     v = Verificador(endereco, argumentos.prazo)
     try:
-        verificar(v, argumentos.aberto, actor)
+        verificar(v, argumentos.aberto, actor, canais)
     except Falhou as erro:
         print(f"\nFALHOU: {erro}")
         return 1

@@ -18,6 +18,14 @@ UUID_V4 = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
     re.IGNORECASE,
 )
+# Identificadores copiados da entrada (session_id, correlation_id,
+# event_id, clip_id): o S3 aceita UUID 1 a 8 (extensão do VER-3,
+# 03/12/2026, o S2 usa v5) e os repassa como vieram. Os que o S3 cria
+# (message_id, alert_id) continuam v4.
+UUID_RECEBIDO = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
 
 # Seção 2, regra 2: ISO 8601 em UTC com milissegundos.
 HORARIO = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
@@ -62,6 +70,13 @@ def _uuid(valor, campo):
     _exigir(
         isinstance(valor, str) and UUID_V4.fullmatch(valor) is not None,
         f"{campo} não é UUID v4: {valor!r}",
+    )
+
+
+def _uuid_recebido(valor, campo):
+    _exigir(
+        isinstance(valor, str) and UUID_RECEBIDO.fullmatch(valor) is not None,
+        f"{campo} não é UUID: {valor!r}",
     )
 
 
@@ -136,7 +151,7 @@ def envelope(
         _horario(mensagem["captured_at"], "captured_at")
 
         if "session_id" in mensagem:
-            _uuid(mensagem["session_id"], "session_id")
+            _uuid_recebido(mensagem["session_id"], "session_id")
         else:
             # Sem sessão, a origem precisa ficar rastreável.
             _exigir(
@@ -151,7 +166,7 @@ def envelope(
         )
 
         if "correlation_id" in mensagem:
-            _uuid(mensagem["correlation_id"], "correlation_id")
+            _uuid_recebido(mensagem["correlation_id"], "correlation_id")
 
     elif perfil == "CMD":
         _exigir(
@@ -169,7 +184,7 @@ def envelope(
             mensagem["schema"].endswith(".reply"),
             "reply termina em .reply",
         )
-        _uuid(mensagem.get("correlation_id"), "correlation_id")
+        _uuid_recebido(mensagem.get("correlation_id"), "correlation_id")
 
         for campo in SINAL + ("target",):
             _exigir(campo not in mensagem, f"RPL sem {campo}")
@@ -247,7 +262,7 @@ def payload_alerta(payload: dict) -> None:
 
     for campo in ("event_id", "clip_id"):
         if campo in payload:
-            _uuid(payload[campo], campo)
+            _uuid_recebido(payload[campo], campo)
 
     for campo in ("acknowledged_by", "closed_by"):
         if campo in payload:

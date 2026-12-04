@@ -34,6 +34,7 @@ O S3 **não** consome `ods.session.started` [Provisória] nem `ods.artifact.publ
 - **Envelope de 13 campos:**
   - os seis fixos são `message_type`, `message_id` (UUID v4), `schema`, `schema_version` (MAJOR.MINOR; o S3 aceita qualquer `1.x`), `producer` e `published_at` (ISO 8601 em UTC com milissegundos);
   - os demais dependem do perfil: EV-SERVIÇO para eventos, CMD para comandos e consultas, RPL para respostas.
+  - [Do VER-3, 03/12/2026] na entrada, o S3 aceita identificadores UUID de qualquer versão (1 a 8), não só v4, porque o S2 gera `message_id` e `event_id` como UUID v5. Os identificadores repassados (`session_id`, `correlation_id`, `event_id`, `clip_id`) saem como vieram; os que o S3 cria (`message_id`, `alert_id`) continuam UUID v4.
 - **Comandos e consultas:**
   - levam `target = "S3"`;
   - todos recebem resposta;

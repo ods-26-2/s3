@@ -1,7 +1,7 @@
 """
 Configuração do A5 em produção (config/a5/, 02/12/2026), que vai na
-imagem do S3: o ROUTING routing-a5-1 (o mesmo do registro do A5) e as
-permissões com operador, supervisor e administrador.
+imagem do S3: o ROUTING routing-a5-4 (o mesmo do registro do A5, desde
+03/12/2026) e as permissões com operador, supervisor e administrador.
 
 Carrega os arquivos com o mesmo código do S3 e confere o que o A5
 descreveu. Também confere o usuário que a verificação no broker usa.
@@ -12,11 +12,14 @@ import json
 import unittest
 from pathlib import Path
 
+from s3.ingestion import IngestorEventos
+from s3.output import serializar_alerta
 from s3.permissoes import PoliticaPermissoes
 from s3.routing import RoteadorAlertas
 from s3.service import AlertService
 
-from fabricas import evento
+import contrato
+from fabricas import evento, mensagem_evento
 
 RAIZ = Path(__file__).resolve().parents[2]
 PASTA = RAIZ / "config" / "a5"
@@ -58,7 +61,7 @@ class TestPermissoesA5(unittest.TestCase):
 class TestRoutingA5(unittest.TestCase):
 
     def setUp(self):
-        roteador = RoteadorAlertas.de_artefato(ler("routing-a5-1.json"), "routing-a5-1")
+        roteador = RoteadorAlertas.de_artefato(ler("routing-a5-4.json"), "routing-a5-4")
         self.service = AlertService(roteador=roteador)
 
     def test_capacete_vira_alerta_high_com_captura(self):
@@ -72,14 +75,55 @@ class TestRoutingA5(unittest.TestCase):
         self.assertEqual(alerta.titulo, "EPI ausente: capacete")
         self.assertEqual(alerta.mensagem, "Pessoa sem capacete em galpao-solda há 8 s")
         self.assertTrue(alerta.captura)
-        self.assertEqual(alerta.versao_roteamento, "routing-a5-1")
+        self.assertEqual(alerta.versao_roteamento, "routing-a5-4")
 
-    def test_uncertain_nao_gera_alerta(self):
-        """min_status CONFIRMED: evento UNCERTAIN não vira alerta."""
+    def test_uncertain_gera_alerta(self):
+        """min_status UNCERTAIN: evento em dúvida também vira alerta."""
 
-        self.assertIsNone(
-            self.service.processar_evento_roteado(evento(status="UNCERTAIN"))
+        alerta = self.service.processar_evento_roteado(
+            evento(status="UNCERTAIN", equipamento="capacete", zona_id="zona-cam-epi")
         )
+
+        self.assertIsNotNone(alerta)
+        self.assertEqual(alerta.titulo, "EPI ausente: capacete")
+
+    def test_routing_a5_1_recusava_uncertain(self):
+        """A anterior (min_status CONFIRMED) não gerava alerta de UNCERTAIN."""
+
+        service = AlertService(
+            roteador=RoteadorAlertas.de_artefato(ler("routing-a5-1.json"), "routing-a5-1")
+        )
+        self.assertIsNone(service.processar_evento_roteado(evento(status="UNCERTAIN")))
+
+
+class TestEventoRealDoS2(unittest.TestCase):
+    """
+    Formato dos ods.s2.event reais do A5 (03/12/2026): message_id e
+    event_id UUID v5, UNCERTAIN, capacete em zona-cam-epi. Antes, eram
+    descartados (message_id deve ser um UUID v4).
+    """
+
+    def test_vira_alerta_com_context_e_saida_valida(self):
+        roteador = RoteadorAlertas.de_artefato(ler("routing-a5-4.json"), "routing-a5-4")
+        service = AlertService(roteador=roteador)
+        dados = mensagem_evento(
+            {
+                "event_id": "d38363a7-3ee8-5c58-9149-7a210e676758",
+                "status": "UNCERTAIN",
+                "zone_id": "zona-cam-epi",
+                "equipment_item": "capacete",
+                "duration_ms": 17000,
+            },
+            message_id="df2d4256-bf04-5b6e-94b1-8f7fdd109d5e",
+        )
+
+        alerta = IngestorEventos(service).receber(json.dumps(dados))
+
+        self.assertIsNotNone(alerta)
+        self.assertEqual(alerta.evento_id, "d38363a7-3ee8-5c58-9149-7a210e676758")
+        self.assertEqual(alerta.contexto["zone_id"], "zona-cam-epi")
+        self.assertEqual(alerta.contexto["equipment_item"], "capacete")
+        contrato.mensagem_alerta(serializar_alerta(alerta, sequence=0))
 
 
 class TestUsuarioDaVerificacao(unittest.TestCase):

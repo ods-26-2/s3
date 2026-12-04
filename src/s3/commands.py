@@ -46,7 +46,7 @@ def _texto(payload: dict, campo: str, obrigatorio: bool = True):
 
 
 def _identificador(payload: dict, campo: str, obrigatorio: bool = True):
-    """UUID v4, como alert_id, event_id e clip_id."""
+    """UUID (v4 no contrato; aceita 1 a 8), como alert_id, event_id e clip_id."""
 
     valor = payload.get(campo)
 

@@ -17,6 +17,9 @@ Faz o papel do A5 (aplicação do VER-3), com 4 comandos e 1 consulta:
 Com --aberto, só faz os passos 1 a 3, com um alerta HIGH que fica aberto
 ("[TESTE S3] alerta aberto"), e mostra o alert_id: para a aplicação testar
 reconhecer, silenciar e encerrar pela tela. Quem encerra é a aplicação.
+Com --canais, escolhe os canais (SOUND, SCREEN, PUSH). Com --clip, o alerta
+leva um clip_id (campo opcional de ods.s3.alert.command): um UUID, ou
+"ultimo" para o vídeo real mais recente já ligado a um alerta no banco do S3.
 
 Não publica em ods.s2.event: não se passa pelo S2 num broker compartilhado.
 O caminho S2 → S3 é verificado quando o S2 publicar de verdade.
@@ -32,6 +35,7 @@ termina em --prazo segundos.
 import argparse
 import json
 import os
+import sqlite3
 import sys
 import time
 from uuid import uuid4
@@ -41,7 +45,7 @@ from confluent_kafka.admin import AdminClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from s3.envelope import agora, formatar_horario  # noqa: E402
+from s3.envelope import FORMATO_UUID, agora, formatar_horario  # noqa: E402
 from s3.kafka_adapter import TOPICOS_COMANDOS, TOPICOS_EVENTOS  # noqa: E402
 
 RESPOSTAS = ("ods.s3.alert.reply", "ods.s3.alert_action.reply", "ods.s3.alerts.reply")
@@ -49,6 +53,26 @@ TOPICOS_S3 = TOPICOS_EVENTOS + TOPICOS_COMANDOS + ("ods.s3.alert",) + RESPOSTAS
 SILENCIO = {"log_level": 2}
 ACTOR_PADRAO = "user:maria"  # supervisora nas permissões de exemplo (contratos/)
 ARQUIVO_PERMISSOES = "/config/permissoes.json"  # o da imagem do S3
+BANCO_S3 = "/dados/s3.sqlite3"                  # o do contêiner do S3
+
+
+def clip_mais_recente(caminho: str) -> str | None:
+    """
+    clip_id do alerta mais recente que tem vídeo, lido do banco do S3
+    (só leitura). None se o banco não existe ou nenhum alerta tem clipe.
+    """
+
+    if not os.path.exists(caminho):
+        return None
+    conexao = sqlite3.connect(f"file:{caminho}?mode=ro", uri=True)
+    try:
+        alertas = [json.loads(d) for (d,) in conexao.execute("SELECT dados FROM alertas")]
+    finally:
+        conexao.close()
+    com_clip = [a for a in alertas if a.get("clip_id")]
+    if not com_clip:
+        return None
+    return max(com_clip, key=lambda a: a["criado_em"])["clip_id"]
 
 
 def ler_permissoes(caminho: str) -> dict | None:
@@ -194,6 +218,7 @@ def verificar(
     aberto: bool = False,
     actor: str = ACTOR_PADRAO,
     canais: list[str] | None = None,
+    clip_id: str | None = None,
 ) -> None:
     print("\n[1] Tópicos do S3 no broker")
     try:
@@ -216,6 +241,8 @@ def verificar(
             "recipients": ["role:supervisor"],
             "channels": canais or ["SCREEN"],
         }
+        if clip_id:
+            pedido["clip_id"] = clip_id
     else:
         pedido = {
             "title": "[TESTE S3] verificação do broker",
@@ -238,6 +265,8 @@ def verificar(
 
     if aberto:
         print(f"\nAlerta aberto (CREATED): {alerta_id}")
+        if clip_id:
+            print(f"Com o vídeo: clip_id {alerta['payload'].get('clip_id')}")
         print("A aplicação pode reconhecer, silenciar e encerrar esse alerta pela tela.")
         return
 
@@ -269,6 +298,8 @@ def main() -> int:
                         "arquivo de permissões do S3 que possa as duas ações; sem ele, user:maria)")
     parser.add_argument("--canais", help="com --aberto: canais do alerta, separados por vírgula "
                         "(SOUND, SCREEN, PUSH; padrão: SCREEN)")
+    parser.add_argument("--clip", help="com --aberto: clip_id do alerta (um UUID, ou 'ultimo' "
+                        "para o vídeo mais recente já ligado a um alerta no banco do S3)")
     parser.add_argument("--aberto", action="store_true",
                         help="cria um alerta HIGH e o deixa aberto, para a aplicação testar as ações")
     argumentos = parser.parse_args()
@@ -291,13 +322,25 @@ def main() -> int:
             parser.error(f"canais inválidos: {', '.join(invalidos) or '(vazio)'}; use SOUND, SCREEN e/ou PUSH")
         if not argumentos.aberto:
             parser.error("--canais só vale com --aberto")
+    clip_id = None
+    if argumentos.clip:
+        if not argumentos.aberto:
+            parser.error("--clip só vale com --aberto")
+        if argumentos.clip.lower() == "ultimo":
+            clip_id = clip_mais_recente(BANCO_S3)
+            if not clip_id:
+                parser.error(f"nenhum alerta com vídeo em {BANCO_S3}")
+        elif FORMATO_UUID.fullmatch(argumentos.clip):
+            clip_id = argumentos.clip
+        else:
+            parser.error(f"--clip inválido: {argumentos.clip!r}; use um UUID ou 'ultimo'")
     print(f"Verificação do S3 no broker {endereco} (até {argumentos.prazo:.0f} s)")
     actor = argumentos.actor or escolher_actor(ler_permissoes(ARQUIVO_PERMISSOES))
     if not argumentos.aberto:
         print(f"Reconhece e encerra como {actor}")
     v = Verificador(endereco, argumentos.prazo)
     try:
-        verificar(v, argumentos.aberto, actor, canais)
+        verificar(v, argumentos.aberto, actor, canais, clip_id)
     except Falhou as erro:
         print(f"\nFALHOU: {erro}")
         return 1

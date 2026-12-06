@@ -150,6 +150,39 @@ class TestUsuarioDaVerificacao(unittest.TestCase):
         self.assertEqual(self.verificador.escolher_actor(None), "user:maria")
         self.assertIsNone(self.verificador.ler_permissoes(str(PASTA / "nao-existe.json")))
 
+    def test_clip_mais_recente_do_banco(self):
+        """--clip ultimo: o clip_id do alerta mais novo com vídeo."""
+
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from uuid import uuid4
+
+        from s3.alert import Alerta
+        from s3.repository_sqlite import SqliteAlertRepository
+
+        antigo = "11111111-1111-4111-8111-111111111111"
+        novo = "22222222-2222-5222-9222-222222222222"
+        base = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+
+        with tempfile.TemporaryDirectory() as pasta:
+            caminho = str(Path(pasta) / "s3.sqlite3")
+            self.assertIsNone(self.verificador.clip_mais_recente(caminho))
+
+            repositorio = SqliteAlertRepository(caminho)
+            try:
+                for minutos, clip in ((0, novo), (-5, antigo), (5, None)):
+                    repositorio.salvar(Alerta(
+                        alerta_id=str(uuid4()), severidade="HIGH",
+                        destinatarios=["role:supervisor"], canais=["SOUND"],
+                        titulo="T", mensagem="M", clip_id=clip,
+                        criado_em=base + timedelta(minutes=minutos),
+                    ), indexar_evento=False)
+            finally:
+                repositorio.fechar()
+
+            # O mais novo (5 min) não tem vídeo; vale o de 0 min.
+            self.assertEqual(self.verificador.clip_mais_recente(caminho), novo)
+
     def test_usuario_direto_em_actions(self):
         permissoes = {
             "members": {},
